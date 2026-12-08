@@ -1,240 +1,179 @@
-# TikTok Streak Bot
+# AutoStreak — TikTok DM & Streak Bot
 
-<img width="500" height="500" alt="image" src="https://github.com/user-attachments/assets/67aef3dc-6cc5-48d8-8d3c-f8a40d999ac2" />
+English | [Bahasa Indonesia](README.id.md)
 
-- Automatic TikTok streak bot: sends messages to many conversations via Puppeteer
-- Runs entirely on GitHub Actions, no need to keep your PC on
-- Behavior configured via `config.json`, cookies via GitHub Secrets, Discord notifications
+A lightweight, multi-session TikTok Direct Message and daily streak bot written in plain JavaScript (ESM) for **Node.js 22.5+**.
 
-> [!WARNING]
-> **This TikTok Streak Bot is illegal. Use it at your own risk.**
+AutoStreak communicates directly with TikTok's internal WebSocket and REST APIs using custom protobuf packet builders and byte-exact request signers (`X-Gnarly`, `X-Dynosaur`, `X-Bogus`) — no browser automation is used while the bot is running.
+
+> **Disclaimer:** This project uses reverse-engineered internal TikTok APIs and is not affiliated with TikTok. Use at your own risk.
 >
-> This project is provided for educational and experimental purposes only. By using this bot, you acknowledge that you are responsible for your own actions and any consequences that may result from its use.
+> *Looking for the legacy Puppeteer + GitHub Actions version? Check the [`puppeteer-version`](https://github.com/KurniawanSatria/TikTok-Streak/tree/puppeteer-version) branch.*
+
+---
 
 ## Features
 
-- Login using TikTok session cookies (env `COOKIES_JSON` or local `cookies.json`)
-- Automatically send messages to N conversations with configurable delays
-- Static message mode or random quotes from `dummyjson.com/quotes/random`
-- Automatic cron twice a day on GitHub Actions + manual `workflow_dispatch`
-- Run status notifications to a Discord webhook
-- Docker image for self-hosted runs
+- **Direct WebSocket & REST Protocol** — Sends and receives DMs, reactions, deletions, and read receipts over TikTok's binary protobuf WebSocket (with LZ4 frame decompression) and signed REST endpoints.
+- **Multi-Session Support** — Host multiple TikTok accounts in a single Node.js process (`session/<name>.json`), each with its own isolated SQLite database (`db/<name>.db`).
+- **Headless Terminal QR Login** — Scan the TikTok login QR code directly inside your terminal (with interactive 2FA code support over Chrome DevTools Protocol).
+- **Flexible Cookie Import** — Import cookies from JSON (object or extension array), Netscape `cookies.txt`, or a raw `Cookie:` HTTP header.
+- **Automatic Daily Streak Scheduler** — Auto-syncs existing 1-on-1 DM conversations, sends daily streak messages with motivational quotes at a configurable WIB (`Asia/Jakarta`) time, verifies WebSocket delivery echoes, and tracks consecutive streak days.
+- **Auto-Read Receipts** — Automatically acknowledges incoming messages (`/v1/message/ack`), throttled per conversation.
+- **Hot-Reloading Plugins** — Drop `.js` plugins into `src/plugins/` to handle `onStart`, `onMessage`, `onReaction`, and `onDelete` without restarting the bot.
 
-## Repository Structure
+---
 
-| Path | Description |
-| :--- | :--- |
-| `.github/` | Actions workflows, CodeQL, Dependabot |
-| `config.json` | All bot behavior options (message, delays, etc.) |
-| `index.js` | Puppeteer bot: launch, inject cookies, send messages |
-| `package.json` | npm manifest: Puppeteer, figlet, kleur dependencies |
-| `Dockerfile` | Self-hosted container image |
+## Requirements
 
-## Docker
+- **Node.js `>= 22.5.0`** (required for the built-in `node:sqlite` module; Node 22.5+ and Node 24 supported).
+- **Google Chrome or Brave** *(optional, only required for terminal `login` QR flow)*.
+  - On headless Linux servers without a system browser, place a portable binary at `bin/chrome-linux64/chrome` or set the `AUTOSTREAK_CHROME` environment variable.
+  - Set `AUTOSTREAK_BROWSER_WINDOW=1` if you want to see the browser window during QR login instead of headless mode.
+
+---
+
+## Installation
 
 ```bash
-docker build -t tiktok-streak .
-docker run --rm \
-  -e COOKIES_JSON="$(cat cookies.json)" \
-  -e HEADLESS=true \
-  tiktok-streak
+npm install
 ```
 
-Config can be overridden via environment variables: `CONFIG_JSON` (full JSON), `HEADLESS`, `TOTAL_USERS`, `MESSAGE`, `COOKIES_JSON`.
+---
 
-For a schedule, run the container on a cron job, e.g.:
+## Quick Start
 
-```cron
-0 9,17 * * * docker run --rm -e COOKIES_JSON='[...]' tiktok-streak
+### 1. Log in or import cookies
+
+**Option A — Terminal QR Login (Recommended):**
+
+```bash
+npm run login
+# or give the session a custom name:
+node src/main.js login myaccount
 ```
 
-## Setup
+Scan the QR code rendered in your terminal using the TikTok mobile app and enter any 2FA verification code if prompted. Your session will be saved to `session/<name>.json`.
 
-### 1. Fork or clone
+**Option B — Import Cookies File:**
 
-Fork this repo to your GitHub account, or clone locally and push to your own repo.
+```bash
+node src/main.js cookies cookies.json
+```
 
-> **Note:** Using a public repository is safe because sensitive cookies are stored in
-> GitHub Actions Secrets, not in the code.
+Accepts JSON (`{"sessionid": "..."}` or browser extension cookie array), Netscape tab-separated format, or a raw `Cookie:` header string (must include `sessionid`). Saves to `session/_temp.json` — rename it to `session/<username>.json`.
 
-### 2. Configure `COOKIES_JSON`
+### 2. Start the bot
 
-The bot authenticates using TikTok session cookies.
+```bash
+npm start
+# equivalent to:
+node src/main.js
+# or:
+node index.js
+```
 
-- **Never** put cookies directly in the source code or commit them to the repo
-- Store them as a GitHub Actions Secret
+All sessions in `session/*.json` will start automatically, followed by an interactive terminal prompt.
 
-#### Export cookies
+---
 
-Use a cookie export extension such as EditThisCookie. Expected format:
+## Interactive Console Commands
 
-```json
-[
-  {
-    "name": "sessionid",
-    "value": "xxx",
-    "domain": ".tiktok.com"
+Once the bot is running in the terminal, you can manage sessions live:
+
+| Command | Description |
+| :--- | :--- |
+| `login [name]` | Launch terminal QR login and immediately start the new session |
+| `list` | List all loaded sessions and their current state (`active` / `stopped`) |
+| `start [username]` | Start a specific session, or start all saved sessions if omitted |
+| `close [username]` | Log out / close an active TikTok session (keeps the session file) |
+| `remove <username>` | Stop, log out, and delete `session/<username>.json` and `db/<username>.db` |
+| `settings [username] [HH:MM]` | View or update the daily streak schedule in WIB (e.g. `settings myaccount 22:00`) |
+| `stop` | Stop all running sessions and exit the process |
+
+You can also list saved session files from the CLI without starting the bot:
+
+```bash
+node src/main.js session
+```
+
+---
+
+## Chat Commands (DM)
+
+Send these commands in a TikTok Direct Message to an active bot account:
+
+| Command | Scope | Description |
+| :--- | :--- | :--- |
+| `/autostreak on` | Private DM | Opt in to the daily streak list |
+| `/autostreak off` | Private DM | Opt out of the daily streak list (persists across auto-syncs) |
+| `/liststreak` | Private DM | Display all recipients, consecutive streak days per user, total streak days, and scheduled time |
+| `/blast` | DM | Manually trigger the streak broadcast immediately |
+
+---
+
+## How the Streak Scheduler Works
+
+1. **Auto-Sync Recipients:** On startup (and every 10 minutes), `src/plugins/scheduler.js` fetches the account's existing 1-on-1 DM conversations and adds them to the session's `recipients` SQLite table, skipping anyone in the `optout` table.
+2. **Daily Schedule:** Once per day at the configured WIB (`Asia/Jakarta`) time (defaults to `22:00` WIB; only the first configured time is used), the bot sends a streak message to every recipient. If the bot starts up within 60 minutes after the scheduled time and hasn't sent today's streak yet, it catches up automatically.
+3. **Message Content & Quotes:** Fetches unique motivational quotes from `quotes.liupurnomo.com` (`streak for today\n\n<quote>`). If the quote API is unreachable, it falls back to `STRIK`, `STREAK`, or `API`.
+4. **Delivery Confirmation:** Each outgoing WebSocket message waits for TikTok's server echo before recording a confirmed delivery in the `sent` table used to calculate consecutive streak days.
+
+---
+
+## Writing Plugins
+
+Every `.js` file inside `src/plugins/` (except files starting with `_`) is loaded automatically and **hot-reloaded** whenever the file is modified.
+
+A plugin can export any of the following async hooks:
+
+```js
+export async function onStart(bot) {
+  // Called when the WebSocket connects or when the plugin is hot-reloaded
+}
+
+export async function onMessage(bot, msg) {
+  // Called on incoming DMs
+  if (msg.text.trim() === "/ping") {
+    await bot.sendMessage({ convId: msg.conv_id, text: "pong" });
   }
-]
-```
+}
 
-#### Add the secret
+export async function onReaction(bot, event) {
+  // Called when a message reaction is added/removed
+}
 
-1. Open your repo on GitHub
-2. Go to **Settings > Secrets and variables > Actions**
-3. Click **New repository secret**
-4. Fill in:
-   - **Name:** `COOKIES_JSON`
-   - **Secret:** the exported cookies (can be minified to a single line)
-5. Save
-
-Optional: set the `DISCORD_WEBHOOK` secret for run status notifications.
-
-> [!CAUTION]
-> **Treat your TikTok cookies like a password.**
->
-> Anyone who obtains valid session cookies may potentially access your TikTok
-> session. Never publish them, commit them to Git, or share them with anyone.
-
-### 3. Configure `config.json`
-
-```json
-{
-  "message": "API",
-  "useQuotesAPi": true,
-  "totalUsers": 14,
-  "actionDelayMs": 300,
-  "typeDelayMs": 0,
-  "afterSendDelayMs": 500,
-  "afterClickDelayMs": 300,
-  "pageLoadDelayMs": 5000,
-  "finishDelayMs": 3000,
-  "headless": false,
-  "bannerFont": "DOS Rebel",
-  "targetUrl": "https://www.tiktok.com/messages?lang=en"
+export async function onDelete(bot, event) {
+  // Called when a message is deleted
 }
 ```
 
-| Key | Description | Default |
-| :-- | :-- | :-- |
-| `message` | Message sent to each conversation | `"API"` |
-| `useQuotesAPi` | `true` replaces the message with a random dummyjson quote | `true` |
-| `totalUsers` | Number of conversations to process | `14` |
-| `actionDelayMs` | Delay between conversations (ms) | `300` |
-| `typeDelayMs` | Delay per character while typing (ms) | `0` |
-| `afterSendDelayMs` | Delay after typing and after sending (ms) | `500` |
-| `afterClickDelayMs` | Delay after clicking an element (ms) | `300` |
-| `pageLoadDelayMs` | Wait for the page to be ready (ms) | `5000` |
-| `finishDelayMs` | Delay before the browser closes (ms) | `3000` |
-| `headless` | Run Chromium headless | `false` |
-| `bannerFont` | figlet banner font | `"DOS Rebel"` |
-| `targetUrl` | TikTok messaging URL | TikTok messages |
+---
 
-## Executables
+## Project Structure
 
-- No separate executables; the only tool is `index.js`, run via `node` or GitHub Actions
-
-### `index.js`
-
-- Launches Chromium via Puppeteer, injects cookies from env or file
-- Opens the messaging page, dismisses the initial modal, loops message sending
-- Sends with `Ctrl+Enter`, logs success/failure per user, summary at the end
-
-- Run normally:
-  ```bash
-  npm install
-  node index.js
-  ```
-
-- Run with detailed per-step logs:
-  ```bash
-  node index.js --debug
-  ```
-
-- Run with local cookies without env:
-  ```bash
-  COOKIES_JSON="$(cat cookies.json)" node index.js
-  ```
-
-> **Note:** Local mode uses `cookies.json` (already gitignored) when the
-> `COOKIES_JSON` env var is not set. Both accept a cookie array (normal) or a
-> single cookie object which is auto-wrapped.
-
-## Workflows
-
-### Via GitHub Actions (recommended)
-
-- Trigger: cron twice a day in `.github/workflows/TikTok-Streak.yml`:
-  - `15:00 UTC` = 22:00 WIB
-  - `17:00 UTC` = 00:00 WIB
-- Manual at any time: **Actions > TikTok Streak > Run workflow**
-- Discord notification is sent after every run, success or failure
-
-### Local run
-
-- Preferred for debugging; see Executables above
-- If headless is blocked by TikTok, see Troubleshooting
-
-## Architecture
-
-- Single one-way flow of a bot run, from trigger to notification:
-
-```mermaid
-flowchart LR
-  A[Trigger: cron or workflow_dispatch] --> B[Actions runner: windows-latest]
-  B --> C[npm install dependencies]
-  C --> D[node index.js: load cookies]
-  D --> E[Puppeteer: launch Chromium no-sandbox]
-  E --> F[Set cookies, open targetUrl]
-  F --> G[messages iframe, dismiss modal]
-  G --> H[Loop totalUsers: click, type, Ctrl+Enter]
-  H --> I[Success/Failed summary]
-  I --> J[Discord webhook: run status]
+```text
+├── index.js                 # Host entry point (imports src/main.js)
+├── package.json
+├── session/                 # Per-account cookie files (<username>.json)
+├── db/                      # Per-account SQLite databases (<username>.db) & settings.json
+└── src/
+    ├── main.js              # CLI entry point & interactive multi-session console
+    ├── client.js            # AutoStreakClient (WebSocket, LZ4, protobuf, SQLite, plugins)
+    ├── browser_login.js     # Headless Chrome/Brave CDP QR & 2FA terminal login
+    ├── login.js             # QR login helpers & session persistence
+    ├── sessions.js          # Cookie parser & session file helpers
+    ├── settings.js          # Per-session schedule configuration (db/settings.json)
+    ├── config.js            # WebSocket URL, device parameters, and static config
+    ├── log.js               # Colored terminal logger
+    ├── core/
+    │   ├── api.js           # Signed REST API calls (profiles, inbox, history, ack, strangers)
+    │   ├── proto.js         # Protobuf packet builders (send, react, delete, share video)
+    │   └── signer_client.js # signFull() query/body signer (X-Gnarly, X-Dynosaur, X-Bogus)
+    ├── signers/
+    │   ├── xgnarly.js       # X-Gnarly signer (ChaCha20)
+    │   ├── xdynosaur.js     # X-Dynosaur signer (ChaCha20)
+    │   └── bogus.js         # X-Bogus signer (RC4 + MD5)
+    └── plugins/
+        └── scheduler.js     # Daily auto-streak scheduler & DM commands
 ```
-
-- `index.js` module:
-  - Config: `loadConfig()` reads `config.json` or `CONFIG_JSON` env, errors on invalid
-  - Credentials: env `COOKIES_JSON` first, then local `cookies.json`;
-    cookie array or single object auto-wrapped
-  - Navigation: viewport 1280x800, `networkidle2`, wait `pageLoadDelayMs`
-  - Modal: click outside `_TUXModal-wrapper` if it appears within 3 seconds
-  - Loop: selector `div[data-index="i"]` per conversation; per-user errors are
-    caught individually, one failure does not stop the run
-  - Message: static from `config.message` or random quote via `fetchQuote()`
-- Actions workflow `.github/workflows/TikTok-Streak.yml`:
-  - `runs-on: windows-latest`, Node 22 via `actions/setup-node`
-  - Secret `COOKIES_JSON` injected into the run step env
-  - Discord notification via `tsickert/discord-webhook`, `if: always()`
-
-## Troubleshooting
-
-### Cookies expired
-
-- Re-export cookies from your browser
-- Replace the `COOKIES_JSON` secret
-- Re-run the workflow
-
-### TikTok UI changed
-
-- The selectors in `index.js` need updating
-- Likely candidates: messages iframe selector, `data-e2e` conversation item,
-  editor selector `public-DraftEditor-content`
-- Check with `node index.js --debug` to see which step fails
-
-### Workflow fails
-
-- Check logs in **GitHub > Actions > TikTok Streak**
-- The logs show which step failed
-
-### Headless blocked by TikTok
-
-- Try setting `"headless": false`
-- Or increase `pageLoadDelayMs` and `actionDelayMs`
-
-## Disclaimer
-
-- This project is **not affiliated with, endorsed by, or sponsored by TikTok**
-- The repo owner provides this project as-is without liability for its use
-- You are responsible for the risks, limits, and consequences of using this bot
-
-> **Use responsibly. You've been warned.**

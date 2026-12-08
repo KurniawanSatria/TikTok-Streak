@@ -1,3 +1,13 @@
-node_modules
-cookies.json
-.env
+node_modules/
+.vscode/
+bin/
+session/
+messages.db
+db/
+mcp/.env
+mcp/.tokens.json
+mcp/.oauth.json
+cookies.txt
+cookies*.json
+src/.uid_cache.json
+messages.db-*

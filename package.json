@@ -1,26 +1,21 @@
 {
-  "name": "tiktok-streak",
+  "name": "autostreak",
   "version": "1.0.0",
-  "description": "Automatically send TikTok streak messages via Puppeteer with configurable delays and chat limits.",
-  "main": "index.js",
+  "private": true,
+  "type": "module",
+  "description": "TikTok DM bot using TikTok's internal WebSocket/REST APIs",
+  "main": "src/main.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
-    "start": "node index.js"
+    "start": "node src/main.js",
+    "login": "node src/main.js login",
+    "cookies": "node src/main.js cookies"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/KurniawanSatria/TikTok-Streak.git"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "MIT",
-  "bugs": {
-    "url": "https://github.com/KurniawanSatria/TikTok-Streak/issues"
-  },
-  "homepage": "https://github.com/KurniawanSatria/TikTok-Streak#readme",
   "dependencies": {
-    "figlet": "^1.11.4",
-    "kleur": "^4.1.5",
-    "moment-timezone": "^0.6.2",
-    "puppeteer": "^25.10.0"
+    "lz4js": "*",
+    "qrcode": "^1.5.4",
+    "ws": "^8.0.0"
   }
 }
